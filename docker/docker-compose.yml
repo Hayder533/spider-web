@@ -1,0 +1,76 @@
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:latest
+    container_name: spider_mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+
+  redis:
+    image: redis:latest
+    container_name: spider_redis
+    ports:
+      - "6379:6379"
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.backend
+    container_name: spider_backend
+    depends_on:
+      - mongodb
+      - redis
+    environment:
+      - MONGODB_URI=mongodb://mongo:27017/spider-web
+      - PORT=5000
+      - NODE_ENV=production
+    ports:
+      - "5000:5000"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.frontend
+    container_name: spider_frontend
+    depends_on:
+      - backend
+    environment:
+      - VITE_API_BASE_URL=http://backend:5000/api
+    ports:
+      - "5173:5173"
+
+  scraper:
+    build:
+      context: ./scraper
+      dockerfile: Dockerfile.scraper
+    container_name: spider_scraper
+    depends_on:
+      - backend
+      - redis
+    environment:
+      - TARGET_URL=https://example.com
+      - MONGODB_URI=mongodb://mongo:27017/spider-web
+      - CELERY_BROKER_URL=redis://redis:6379/0
+    volumes:
+      - ./scraper:/app
+
+  # Optional: Celery worker
+  worker:
+    build:
+      context: ./scraper
+      dockerfile: Dockerfile.scraper
+    container_name: spider_worker
+    depends_on:
+      - backend
+      - redis
+      - scraper
+    command: celery -A scraper.celery_app worker --loglevel=info
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+
+volumes:
+  mongo_data:
